@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Recipes · Zero Waste Pantry{% endblock %}
+
+{% macro cook_card(ev, custom=false) %}
+  <article class="recipe-card{% if custom %} chef-card{% endif %}">
+    <div class="recipe-heading">
+      {% if custom %}
+        <span class="source">{{ 'Gemini' if custom_result.source == 'gemini' else 'Offline Pantry Chef' }}</span>
+      {% endif %}
+      <h3>{{ ev.recipe.name }}</h3>
+      <p class="recipe-reason">{{ ev.reason }}</p>
+    </div>
+    <p class="recipe-instructions">{{ ev.recipe.instructions }}</p>
+    <ul class="ingredient-list" aria-label="Recipe ingredients">
+      {% for req in ev.recipe.ingredients %}
+        <li>{{ req.quantity | fmt_qty }} {{ req.unit }} <span class="cap">{{ req.ingredient }}</span></li>
+      {% endfor %}
+    </ul>
+    <details class="cook-details">
+      <summary>Mark as cooked</summary>
+      <p>Confirm to deduct these quantities from your pantry.</p>
+      <ul class="deductions">
+        {% for d in ev.deductions %}
+          <li>
+            <strong>{{ d.amount | fmt_qty }} {{ d.unit }} {{ d.ingredient }}</strong>
+            <span class="muted">Batch #{{ d.batch_id }} · expires {{ d.expiry_date.strftime('%d %b') }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      <form method="post" data-pending-form
+            action="{{ url_for('cook_custom_recipe_route') if custom else url_for('cook_recipe_route', recipe_id=ev.recipe.id) }}">
+        <input type="hidden" name="style" value="{{ selected_style }}">
+        {% if custom %}<input type="hidden" name="recipe_token" value="{{ custom_recipe_token }}">{% endif %}
+        <button type="submit" class="btn btn-primary">Confirm and deduct</button>
+      </form>
+    </details>
+  </article>
+{% endmacro %}
+
+{% macro shortage_card(ev, idea=false) %}
+  <article class="recipe-card shortage-card">
+    <h3>{{ ev.recipe.name }}</h3>
+    {% if idea %}<p class="recipe-instructions">{{ ev.recipe.instructions }}</p>
+    {% else %}<p class="recipe-reason">{{ ev.reason }}</p>{% endif %}
+    <ul class="shortage-list">
+      {% for s in ev.shortages %}
+        <li><strong class="cap">{{ s.ingredient }}</strong> <span class="missing">missing {{ s.missing | fmt_qty }} {{ s.unit }}</span></li>
+      {% endfor %}
+      {% if idea %}
+        {% set missing = ev.shortages | map(attribute='ingredient') | list %}
+        {% for req in ev.recipe.ingredients if req.ingredient not in missing %}
+          <li><strong class="cap">{{ req.ingredient }}</strong> <span class="muted">in your pantry</span></li>
+        {% endfor %}
+      {% endif %}
+    </ul>
+  </article>
+{% endmacro %}
+
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <h1>Recipes</h1>
+      <p>Use what you have before it expires.</p>
+    </div>
+    <a class="btn btn-secondary" href="{{ url_for('pantry') }}">View pantry</a>
+  </div>
+
+  <section aria-labelledby="cook-now" class="recipe-section">
+    <div class="section-heading"><h2 id="cook-now">Cook now <span class="count">{{ cookable | length }}</span></h2></div>
+    {% if cookable %}
+      <div class="recipe-grid">
+        {% for ev in cookable %}{{ cook_card(ev) }}{% endfor %}
+      </div>
+    {% else %}
+      <p class="panel empty-state">No saved recipes match your usable stock. Try the pantry chef or check what’s missing below.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel priority-panel chef-panel" id="pantry-chef" aria-labelledby="chef-heading">
+    <div class="panel-header">
+      <div>
+        <h2 id="chef-heading">Pantry chef</h2>
+        <p>Get an idea based on your usable ingredients.</p>
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('generate_recipe_route') }}#pantry-chef" class="chef-form" data-pending-form>
+      <input type="hidden" name="variant" value="{{ next_variant }}">
+      <div class="form-field">
+        <label for="style">Meal style</label>
+        <select id="style" name="style">
+          {% for key, label in preference_options.items() %}
+            <option value="{{ key }}" {% if key == selected_style %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="actions">
+        <button type="submit" name="source" value="offline" class="btn btn-secondary">Generate offline</button>
+        {% if online_available %}
+          <button type="submit" name="source" value="gemini" class="btn btn-primary">Generate with Gemini</button>
+        {% endif %}
+      </div>
+      <p class="pending-message" data-pending-message role="status" hidden>Generating your recipe…</p>
+    </form>
+    {% if online_available %}
+      <p class="field-hint">Gemini receives the ingredient names, quantities, and expiry timing for usable stock.</p>
+    {% endif %}
+    {% if custom_result and custom_recipe_token %}
+      {% if custom_result.fallback_reason %}
+        <p class="field-hint" role="status">Gemini couldn’t provide a usable recipe. Here’s an offline idea.</p>
+      {% endif %}
+      {{ cook_card(custom_result.evaluation, custom=true) }}
+    {% else %}
+      <p class="empty-state">No usable ingredients match this style. Try another style or <a href="{{ url_for('pantry') }}#add-batch">add a batch</a>.</p>
+    {% endif %}
+  </section>
+
+  {% if uncookable or (custom_result and custom_result.almost_cookable) %}
+    <details class="panel disclosure">
+      <summary>Missing ingredients</summary>
+      {% if custom_result and custom_result.almost_cookable %}
+        <h3 class="section-subheading">Custom Ideas Using Your Pantry</h3>
+        <div class="recipe-grid">
+          {% for ev in custom_result.almost_cookable %}{{ shortage_card(ev, idea=true) }}{% endfor %}
+        </div>
+      {% endif %}
+      {% if uncookable %}
+        <h3 class="section-subheading">Saved recipes</h3>
+        <div class="recipe-grid">
+          {% for ev in uncookable %}{{ shortage_card(ev) }}{% endfor %}
+        </div>
+      {% endif %}
+    </details>
+  {% endif %}
+{% endblock %}

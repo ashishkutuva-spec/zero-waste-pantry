@@ -1,0 +1,49 @@
+[
+  {
+    "id": "spinach_omelette",
+    "name": "Spinach Omelette",
+    "instructions": "Whisk the eggs with a pinch of salt, saute the spinach in a warm pan for 2 minutes until wilted, pour in the eggs, and fold once set.",
+    "ingredients": [
+      {"ingredient": "spinach", "quantity": 120, "unit": "g"},
+      {"ingredient": "eggs", "quantity": 2, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "plain_omelette",
+    "name": "Plain Omelette",
+    "instructions": "Whisk the eggs thoroughly, cook gently in a lightly oiled non-stick skillet for 2-3 minutes, and fold to serve.",
+    "ingredients": [
+      {"ingredient": "eggs", "quantity": 2, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "tomato_egg_scramble",
+    "name": "Tomato Egg Scramble",
+    "instructions": "Dice the tomato and saute until soft, pour in beaten eggs, and stir gently until creamy.",
+    "ingredients": [
+      {"ingredient": "eggs", "quantity": 2, "unit": "pcs"},
+      {"ingredient": "tomato", "quantity": 1, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "garlic_spinach_rice",
+    "name": "Garlic Spinach Rice",
+    "instructions": "Cook the rice until tender, saute minced garlic and spinach in a pan, then toss everything together with a pinch of salt.",
+    "ingredients": [
+      {"ingredient": "rice", "quantity": 150, "unit": "g"},
+      {"ingredient": "spinach", "quantity": 80, "unit": "g"},
+      {"ingredient": "garlic", "quantity": 2, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "cheesy_garlic_toast",
+    "name": "Cheesy Garlic Toast",
+    "instructions": "Spread butter and minced garlic on bread slices, top with cheese, and toast until golden and bubbling.",
+    "ingredients": [
+      {"ingredient": "bread", "quantity": 2, "unit": "slices"},
+      {"ingredient": "cheese", "quantity": 40, "unit": "g"},
+      {"ingredient": "butter", "quantity": 15, "unit": "g"},
+      {"ingredient": "garlic", "quantity": 1, "unit": "pcs"}
+    ]
+  }
+]

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_inventory.html" import field_error %}
+{% block title %}Edit batch · Zero Waste Pantry{% endblock %}
+{% block content %}
+  {% set errors = errors | default({}) %}
+  <div class="page-heading">
+    <div>
+      <a class="text-link" href="{{ url_for('pantry') }}#pantry-stock">Back to pantry</a>
+      <h1>Edit <span class="cap">{{ batch.ingredient }}</span></h1>
+      <p>Batch #{{ batch.id }}</p>
+    </div>
+  </div>
+  <section class="panel edit-panel" aria-label="Edit batch">
+    {% if errors.get('form') %}<p class="field-error" role="alert">{{ errors.form }}</p>{% endif %}
+    <form method="post" action="{{ url_for('edit_batch', batch_id=batch.id) }}" class="stack-form">
+      <div class="form-field">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" type="number" step="any" min="{{ min_quantity }}"
+               value="{{ form_quantity if form_quantity is defined else (batch.quantity | fmt_qty) }}" required
+               {% if errors.get('quantity') %}aria-invalid="true" aria-describedby="quantity-error" autofocus{% endif %}>
+        {{ field_error(errors, 'quantity') }}
+      </div>
+      <div class="form-field">
+        <label for="unit">Unit</label>
+        <input id="unit" name="unit" type="text" value="{{ form_unit if form_unit is defined else batch.unit }}" required
+               {% if errors.get('unit') %}aria-invalid="true" aria-describedby="unit-error" autofocus{% endif %}>
+        {{ field_error(errors, 'unit') }}
+      </div>
+      <div class="form-field">
+        <label for="expiry_date">Expiry date</label>
+        <input id="expiry_date" name="expiry_date" type="date"
+               value="{{ form_expiry if form_expiry is defined else batch.expiry_date.isoformat() }}" required
+               {% if errors.get('expiry_date') %}aria-invalid="true" aria-describedby="expiry_date-error" autofocus{% endif %}>
+        {{ field_error(errors, 'expiry_date') }}
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">Save changes</button>
+        <a class="btn btn-secondary" href="{{ url_for('pantry') }}#pantry-stock">Cancel</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

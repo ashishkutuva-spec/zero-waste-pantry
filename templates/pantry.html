@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_inventory.html" import stock_list, field_error %}
+{% block title %}Pantry · Zero Waste Pantry{% endblock %}
+{% block content %}
+  {% set errors = errors | default({}) %}
+  <div class="page-heading">
+    <div>
+      <h1>Pantry</h1>
+      <p>Track each batch by its expiry date.</p>
+    </div>
+    <a href="#pantry-stock" class="text-link">Jump to stock</a>
+  </div>
+  <section class="panel add-panel" id="add-batch" aria-labelledby="add-heading">
+    <h2 id="add-heading">Add a batch</h2>
+    {% if errors.get('form') %}<p class="field-error" role="alert">{{ errors.form }}</p>{% endif %}
+    <form method="post" action="{{ url_for('add_batch') }}" class="batch-form" data-unit-suggestions='{{ unit_suggestions | tojson }}'>
+      <div class="form-field">
+        <label for="ingredient">Ingredient</label>
+        <input id="ingredient" name="ingredient" type="text" list="known-ingredients" placeholder="e.g. Spinach"
+               value="{{ form_data.get('ingredient', '') }}" required
+               {% if errors.get('ingredient') %}aria-invalid="true" aria-describedby="ingredient-error" autofocus{% endif %}>
+        <datalist id="known-ingredients">
+          {% for ingredient in unit_suggestions | sort %}<option value="{{ ingredient }}">{% endfor %}
+        </datalist>
+        {{ field_error(errors, 'ingredient') }}
+      </div>
+      <div class="form-field">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" name="quantity" type="number" step="any" min="{{ min_quantity }}" placeholder="e.g. 80"
+               value="{{ form_data.get('quantity', '') }}" required
+               {% if errors.get('quantity') %}aria-invalid="true" aria-describedby="quantity-error" autofocus{% endif %}>
+        {{ field_error(errors, 'quantity') }}
+      </div>
+      <div class="form-field">
+        <label for="unit">Unit</label>
+        <input id="unit" name="unit" type="text" list="known-units" placeholder="e.g. g"
+               value="{{ form_data.get('unit', '') }}" required aria-describedby="unit-hint{% if errors.get('unit') %} unit-error{% endif %}"
+               {% if errors.get('unit') %}aria-invalid="true" autofocus{% endif %}>
+        <datalist id="known-units">
+          <option value="g"><option value="ml"><option value="pcs"><option value="slices">
+        </datalist>
+        <span class="field-hint" id="unit-hint" aria-live="polite"></span>
+        {{ field_error(errors, 'unit') }}
+      </div>
+      <div class="form-field">
+        <label for="expiry_date">Expiry date</label>
+        <input id="expiry_date" name="expiry_date" type="date" value="{{ form_data.get('expiry_date', '') }}" required
+               {% if errors.get('expiry_date') %}aria-invalid="true" aria-describedby="expiry_date-error" autofocus{% endif %}>
+        {{ field_error(errors, 'expiry_date') }}
+      </div>
+      <button class="btn btn-primary" type="submit">Add batch</button>
+    </form>
+  </section>
+
+  <section class="panel" id="pantry-stock" aria-labelledby="stock-heading">
+    <div class="panel-header"><h2 id="stock-heading">Usable stock <span class="count">{{ active_rows | length }}</span></h2></div>
+    {% if active_rows %}
+      {{ stock_list(active_rows, manage=true) }}
+    {% else %}
+      <p class="empty-state">No usable batches yet. Add one above to get started.</p>
+    {% endif %}
+  </section>
+  {% if expired_rows %}
+    <details class="panel disclosure">
+      <summary>Expired stock <span class="count">{{ expired_rows | length }}</span></summary>
+      {{ stock_list(expired_rows, manage=true, expired=true) }}
+    </details>
+  {% endif %}
+{% endblock %}

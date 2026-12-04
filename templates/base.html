@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17392c">
+  <title>{% block title %}Zero Waste Pantry{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='pantry.js') }}" defer></script>
+</head>
+<body>
+  {% set endpoint = request.endpoint %}
+  {% set in_pantry = endpoint in ('pantry', 'add_batch', 'edit_batch', 'delete_batch', 'restore_batch') %}
+  {% set in_recipes = endpoint in ('recipes_view', 'generate_recipe_route', 'cook_recipe_route', 'cook_custom_recipe_route') %}
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="{{ url_for('dashboard') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">Z</span> Zero Waste Pantry
+      </a>
+      <nav aria-label="Main navigation" class="nav-links">
+        <a href="{{ url_for('dashboard') }}" {% if endpoint == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
+        <a href="{{ url_for('pantry') }}" {% if in_pantry %}aria-current="page"{% endif %}>Pantry</a>
+        <a href="{{ url_for('recipes_view') }}" {% if in_recipes %}aria-current="page"{% endif %}>Recipes</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container main-content" id="main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack">
+          {% for category, message in messages %}
+            {% if category == 'undo' %}
+              <form method="post" action="{{ url_for('restore_batch') }}">
+                <input type="hidden" name="undo_token" value="{{ message }}">
+                <input type="hidden" name="next" value="{{ 'dashboard' if endpoint == 'dashboard' else 'pantry' }}">
+                <button type="submit" class="btn btn-secondary">Undo removal</button>
+              </form>
+            {% else %}
+              <p class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</p>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
