@@ -20,6 +20,25 @@ if (batchForm) {
   ingredient.addEventListener("input", () => suggestUnit(true));
   unit.addEventListener("input", () => { lastSuggestedUnit = ""; });
   suggestUnit(false);
+
+  const expiry = batchForm.elements.namedItem("expiry_date");
+  const shortcuts = batchForm.querySelector("[data-expiry-shortcuts]");
+  const dateButtons = Array.from(shortcuts.querySelectorAll("[data-expiry-value]"));
+  function updateExpiryShortcuts() {
+    for (const button of dateButtons) {
+      button.setAttribute("aria-pressed", String(expiry.value === button.dataset.expiryValue));
+    }
+  }
+  for (const button of dateButtons) {
+    button.addEventListener("click", () => {
+      expiry.value = button.dataset.expiryValue;
+      updateExpiryShortcuts();
+    });
+  }
+  expiry.addEventListener("change", updateExpiryShortcuts);
+  window.addEventListener("pageshow", updateExpiryShortcuts);
+  updateExpiryShortcuts();
+  shortcuts.hidden = false;
 }
 
 for (const form of document.querySelectorAll("[data-pending-form]")) {

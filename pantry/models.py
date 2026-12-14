@@ -35,6 +35,9 @@ class Recipe:
     name: str
     instructions: str
     ingredients: tuple[RecipeIngredient, ...]
+    steps: tuple[str, ...] = ()
+    servings: int | None = None
+    cook_minutes: int | None = None
 
 
 @dataclass(frozen=True)

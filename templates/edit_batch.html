@@ -3,14 +3,16 @@
 {% block title %}Edit batch · Zero Waste Pantry{% endblock %}
 {% block content %}
   {% set errors = errors | default({}) %}
-  <div class="page-heading">
-    <div>
-      <a class="text-link" href="{{ url_for('pantry') }}#pantry-stock">Back to pantry</a>
-      <h1>Edit <span class="cap">{{ batch.ingredient }}</span></h1>
+  <header class="hero hero-compact hero-edit">
+    <div class="hero-content">
+      <a class="hero-link" href="{{ url_for('pantry') }}#pantry-stock"><span aria-hidden="true">←</span> Back to pantry</a>
+      <h1>Edit <em class="cap">{{ batch.ingredient }}</em></h1>
       <p>Batch #{{ batch.id }}</p>
     </div>
-  </div>
+    <div class="hero-media" aria-hidden="true"><img src="{{ url_for('static', filename='market-vegetables.webp') }}" alt="" fetchpriority="high"></div>
+  </header>
   <section class="panel edit-panel" aria-label="Edit batch">
+    <h2>Batch details</h2>
     {% if errors.get('form') %}<p class="field-error" role="alert">{{ errors.form }}</p>{% endif %}
     <form method="post" action="{{ url_for('edit_batch', batch_id=batch.id) }}" class="stack-form">
       <div class="form-field">

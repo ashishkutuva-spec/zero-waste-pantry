@@ -3,13 +3,14 @@
 {% block title %}Pantry · Zero Waste Pantry{% endblock %}
 {% block content %}
   {% set errors = errors | default({}) %}
-  <div class="page-heading">
-    <div>
-      <h1>Pantry</h1>
-      <p>Track each batch by its expiry date.</p>
+  <header class="hero hero-compact hero-pantry">
+    <div class="hero-content">
+      <h1>Your <em>pantry.</em></h1>
+      <p>Track what you have, batch by batch.</p>
+      <a href="#pantry-stock" class="btn btn-accent">Jump to stock <span class="button-icon" aria-hidden="true">↓</span></a>
     </div>
-    <a href="#pantry-stock" class="text-link">Jump to stock</a>
-  </div>
+    <div class="hero-media" aria-hidden="true"><img src="{{ url_for('static', filename='market-vegetables.webp') }}" alt="" fetchpriority="high"></div>
+  </header>
   <section class="panel add-panel" id="add-batch" aria-labelledby="add-heading">
     <h2 id="add-heading">Add a batch</h2>
     {% if errors.get('form') %}<p class="field-error" role="alert">{{ errors.form }}</p>{% endif %}
@@ -37,7 +38,7 @@
                value="{{ form_data.get('unit', '') }}" required aria-describedby="unit-hint{% if errors.get('unit') %} unit-error{% endif %}"
                {% if errors.get('unit') %}aria-invalid="true" autofocus{% endif %}>
         <datalist id="known-units">
-          <option value="g"><option value="ml"><option value="pcs"><option value="slices">
+          <option value="g"><option value="kg"><option value="ml"><option value="l"><option value="pcs"><option value="slices">
         </datalist>
         <span class="field-hint" id="unit-hint" aria-live="polite"></span>
         {{ field_error(errors, 'unit') }}
@@ -47,8 +48,13 @@
         <input id="expiry_date" name="expiry_date" type="date" value="{{ form_data.get('expiry_date', '') }}" required
                {% if errors.get('expiry_date') %}aria-invalid="true" aria-describedby="expiry_date-error" autofocus{% endif %}>
         {{ field_error(errors, 'expiry_date') }}
+        <div class="date-shortcuts" data-expiry-shortcuts role="group" aria-label="Quick expiry dates" hidden>
+          {% for label, day in expiry_shortcuts %}
+            <button class="date-shortcut" type="button" data-expiry-value="{{ day.isoformat() }}" aria-pressed="false">{{ label }}</button>
+          {% endfor %}
+        </div>
       </div>
-      <button class="btn btn-primary" type="submit">Add batch</button>
+      <button class="btn btn-primary" type="submit"><span class="button-icon" aria-hidden="true">+</span> Add batch</button>
     </form>
   </section>
 

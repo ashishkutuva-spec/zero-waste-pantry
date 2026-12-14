@@ -11,14 +11,25 @@ from typing import Callable
 from flask import Flask, flash, redirect, render_template, request, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-from config import CANONICAL_UNITS, DEFAULT_DB_PATH, EXPIRY_SOON_DAYS, RECIPES_PATH
+from config import (
+    CANONICAL_UNITS,
+    DEFAULT_DB_PATH,
+    EXPIRY_SOON_DAYS,
+    INGREDIENT_ALIASES,
+    PREFERRED_UNITS,
+    RECIPES_PATH,
+    normalize_ingredient,
+    normalize_unit,
+)
 from engine.allocator import cook_recipe
 from engine.custom_chef import (
     PREFERENCE_OPTIONS,
     CustomRecipeResult,
     generate_custom_recipe,
+    is_supported_chef_input,
+    synthesize_offline_recipe,
 )
-from engine.expiry import ExpiryStatus, classify_expiry, expiry_phrase
+from engine.expiry import ExpiryStatus, classify_expiry, expiry_phrase, is_urgent
 from engine.ranking import ExpiryFirstRanker
 from pantry.exceptions import (
     BatchNotFoundError,
@@ -33,6 +44,9 @@ from pantry.exceptions import (
 )
 from pantry.models import PantryBatch, Recipe, RecipeIngredient
 from pantry.storage import MIN_QUANTITY, PantryRepository, load_recipes
+
+
+COOK_CONFIRMATION_MAX_AGE = 6 * 60 * 60
 
 
 def _format_quantity(value: float) -> str:
@@ -114,10 +128,16 @@ def create_app(
     def _pantry_context(form_data: dict[str, str] | None = None) -> dict[str, object]:
         today = today_fn()
         active_rows, expired_rows, counts = _partition_batches(repo.list_batches(), today)
-        unit_suggestions = {
-            row["batch"].ingredient: row["batch"].unit for row in [*expired_rows, *active_rows]
-        }
+        unit_suggestions = dict(PREFERRED_UNITS)
+        unit_suggestions.update(
+            (normalize_ingredient(row["batch"].ingredient), normalize_unit(row["batch"].unit))
+            for row in [*expired_rows, *active_rows]
+        )
         unit_suggestions.update(CANONICAL_UNITS)
+        unit_suggestions.update(
+            (alias, unit_suggestions[ingredient])
+            for alias, ingredient in INGREDIENT_ALIASES.items()
+        )
         return {
             "active_rows": active_rows,
             "expired_rows": expired_rows,
@@ -125,6 +145,11 @@ def create_app(
             "today": today,
             "urgent_until": today + timedelta(days=EXPIRY_SOON_DAYS),
             "unit_suggestions": unit_suggestions,
+            "expiry_shortcuts": (
+                ("Today", today),
+                ("Tomorrow", today + timedelta(days=1)),
+                ("In 3 days", today + timedelta(days=3)),
+            ),
             "form_data": form_data or {},
         }
 
@@ -183,7 +208,18 @@ def create_app(
             "uncookable": uncookable,
             "custom_result": custom_result,
             "custom_recipe_token": recipe_token,
+            "saved_recipe_tokens": {
+                item.recipe.id: recipe_signer.dumps({
+                    "recipe_id": item.recipe.id,
+                    "id": secrets.token_urlsafe(16),
+                })
+                for item in cookable
+            },
             "online_available": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
+            "skipped_chef_items": sorted({
+                batch.ingredient for batch in batches
+                if batch.expiry_date >= today and not is_supported_chef_input(batch.ingredient, batch.unit)
+            }),
             "selected_style": selected_pref,
             "next_variant": (variant + 1) % 10000,
             "preference_options": PREFERENCE_OPTIONS,
@@ -193,7 +229,48 @@ def create_app(
     @app.route("/")
     @app.route("/dashboard")
     def dashboard() -> str:
-        return render_template("dashboard.html", **_pantry_context())
+        context = _pantry_context()
+        today = context["today"]
+        active_rows = context["active_rows"]
+        batches = [row["batch"] for row in active_rows]
+        urgent_stock = {
+            (normalize_ingredient(batch.ingredient), normalize_unit(batch.unit)) for batch in batches
+            if is_urgent(batch.expiry_date, today)
+        }
+        if urgent_stock:
+            cookable, uncookable = ranker.evaluate_all(recipes, batches, today)
+            recommended = next((item for item in cookable if item.urgent_ingredient_count), None)
+            anchor = f"recipe-{recommended.recipe.id}" if recommended else "pantry-chef"
+            if recommended is None:
+                offline = synthesize_offline_recipe(batches, today)
+                if offline is not None and offline.evaluation.urgent_ingredient_count:
+                    recommended = offline.evaluation
+            if recommended is not None:
+                urgent_use = min(
+                    (d for d in recommended.deductions if is_urgent(d.expiry_date, today)),
+                    key=lambda d: (d.expiry_date, d.batch_id),
+                )
+                context.update(
+                    recommended_recipe=recommended.recipe,
+                    recommended_url=url_for("recipes_view", _anchor=anchor),
+                    urgent_use=urgent_use,
+                    urgent_phrase=expiry_phrase(urgent_use.expiry_date, today),
+                )
+            else:
+                closest = next(
+                    (item for item in uncookable if any(
+                        (req.ingredient, req.unit) in urgent_stock for req in item.recipe.ingredients
+                    )),
+                    None,
+                )
+                if closest is not None:
+                    context.update(
+                        closest_recipe=closest,
+                        recommended_url=url_for(
+                            "recipes_view", show_missing=1, _anchor=f"recipe-{closest.recipe.id}"
+                        ),
+                    )
+        return render_template("dashboard.html", **context)
 
     @app.route("/pantry")
     def pantry() -> str:
@@ -219,9 +296,12 @@ def create_app(
                 "pantry.html", **_pantry_context(form_data), errors=_form_errors(exc)
             ), 503 if isinstance(exc, InventoryBusyError) else 400
 
+        note = ""
+        if not is_supported_chef_input(created.ingredient, created.unit):
+            note = " Pantry Chef skips this name or unit."
         flash(
             f"Added {_format_quantity(created.quantity)} {created.unit} "
-            f"{created.ingredient} (expires {created.expiry_date.isoformat()}).",
+            f"{created.ingredient} (expires {created.expiry_date.isoformat()}).{note}",
             "success",
         )
         return redirect(url_for("pantry"))
@@ -326,14 +406,21 @@ def create_app(
     def cook_custom_recipe_route() -> tuple[str, int] | object:
         style = request.form.get("style", "any")
         try:
-            payload = recipe_signer.loads(request.form.get("recipe_token", ""), max_age=21600)
+            payload = recipe_signer.loads(
+                request.form.get("recipe_token", ""), max_age=COOK_CONFIRMATION_MAX_AGE
+            )
+            if "recipe" not in payload:
+                raise BadData("The confirmation is for a saved recipe.")
         except BadData:
             flash("That recipe has expired or is unavailable. Please generate it again.", "error")
             return render_template("recipes.html", **_recipes_context(style)), 409
         recipe = _deserialize_recipe(payload["recipe"])
+        if any(not is_supported_chef_input(item.ingredient, item.unit) for item in recipe.ingredients):
+            flash("This recipe includes an unsupported ingredient or unit. Generate it again.", "error")
+            return render_template("recipes.html", **_recipes_context(style)), 409
         today = today_fn()
         try:
-            evaluation = cook_recipe(repo, recipe, today, custom_recipe_token=payload["id"])
+            evaluation = cook_recipe(repo, recipe, today, confirmation_id=payload["id"])
         except (InsufficientStockError, RecipeAlreadyCookedError) as exc:
             flash(str(exc), "error")
             return render_template("recipes.html", **_recipes_context(style)), 409
@@ -358,10 +445,19 @@ def create_app(
             flash(f"Recipe '{recipe_id}' was not found.", "error")
             return render_template("recipes.html", **_recipes_context(style)), 404
 
-        today = today_fn()
         try:
-            evaluation = cook_recipe(repo, recipe, today)
-        except InsufficientStockError as exc:
+            payload = recipe_signer.loads(
+                request.form.get("cook_token", ""), max_age=COOK_CONFIRMATION_MAX_AGE
+            )
+            if payload.get("recipe_id") != recipe_id:
+                raise BadData("The confirmation is for a different recipe.")
+        except BadData:
+            flash("Open this recipe and confirm again to log it.", "error")
+            return render_template("recipes.html", **_recipes_context(style)), 409
+
+        try:
+            evaluation = cook_recipe(repo, recipe, today_fn(), confirmation_id=payload["id"])
+        except (InsufficientStockError, RecipeAlreadyCookedError) as exc:
             flash(str(exc), "error")
             return render_template("recipes.html", **_recipes_context(style)), 409
         except PantryError as exc:

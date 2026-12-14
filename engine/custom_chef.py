@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable, Sequence
 
-from config import CANONICAL_UNITS, normalize_ingredient, normalize_unit
+from config import CANONICAL_UNITS, PREFERRED_UNITS, normalize_ingredient, normalize_unit, unit_conversion
 from engine.allocator import plan_recipe_allocations
 from engine.expiry import is_urgent
 from engine.gemini_client import (
@@ -40,15 +40,15 @@ _CATEGORY_MAP: dict[str, str] = {
     "cabbage": "leafy",
     "lettuce": "leafy",
     "eggs": "protein",
-    "egg": "protein",
     "paneer": "protein",
     "tofu": "protein",
-    "chicken": "protein",
     "beans": "protein",
     "chickpeas": "protein",
+    "moong dal": "protein",
     "rice": "grain",
+    "poha": "grain",
     "pasta": "grain",
-    "bread": "grain",
+    "bread": "bread",
     "oats": "grain",
     "tomato": "aromatic",
     "onion": "aromatic",
@@ -57,34 +57,54 @@ _CATEGORY_MAP: dict[str, str] = {
     "capsicum": "veggie",
     "mushroom": "veggie",
     "broccoli": "veggie",
+    "peas": "veggie",
+    "zucchini": "veggie",
     "cheese": "dairy",
     "vegetarian cheese": "dairy",
     "butter": "dairy",
     "milk": "dairy",
     "yogurt": "dairy",
+    "chocolate": "sweet",
 }
 
 _VEGETARIAN_INGREDIENTS = {
     "potato", "sweet potato", "carrot", "beetroot", "spinach", "kale", "cabbage",
     "lettuce", "paneer", "tofu", "beans", "chickpeas", "rice", "pasta", "bread",
     "oats", "tomato", "onion", "garlic", "ginger", "capsicum", "mushroom",
-    "broccoli", "vegetarian cheese", "butter", "milk", "yogurt",
+    "broccoli", "vegetarian cheese", "butter", "milk", "yogurt", "poha", "moong dal", "peas",
+    "chocolate", "zucchini",
 }
-_POULTRY_WORDS = {"chicken", "turkey", "poultry", "duck"}
+_POULTRY_INGREDIENTS = {
+    "chicken", "chicken breast", "chicken breasts", "chicken thigh", "chicken thighs",
+    "chicken drumsticks", "chicken wings", "ground chicken", "turkey", "turkey breast",
+    "ground turkey", "duck", "duck breast", "poultry",
+}
 
 
 def _is_poultry(ingredient: str) -> bool:
-    return bool(_POULTRY_WORDS.intersection(ingredient.replace("-", " ").split()))
+    return ingredient.replace("-", " ") in _POULTRY_INGREDIENTS
+
+
+def is_supported_food(ingredient: str) -> bool:
+    """Check whether Pantry Chef recognizes this pantry name as food."""
+    name = normalize_ingredient(ingredient)
+    return name in _CATEGORY_MAP or _is_poultry(name)
 
 
 _UNIT_SERVING_CAPS: dict[str, float] = {
     "g": 250.0,
+    "kg": 0.25,
     "ml": 250.0,
+    "l": 0.25,
     "pcs": 3.0,
     "slices": 3.0,
 }
 
 _DISCRETE_UNITS = {"pcs", "slices"}
+
+
+def is_supported_chef_input(ingredient: str, unit: str) -> bool:
+    return is_supported_food(ingredient) and normalize_unit(unit) in _UNIT_SERVING_CAPS
 
 
 @dataclass(frozen=True)
@@ -113,23 +133,27 @@ def _summarize_usable_stock(
     reference_date: date,
     preference: str,
 ) -> list[_StockSummary]:
-    grouped: dict[str, list[PantryBatch]] = {}
+    grouped: dict[tuple[str, str], list[PantryBatch]] = {}
     for batch in batches:
         if batch.expiry_date < reference_date or batch.quantity <= 0:
             continue
-        if preference == "vegetarian" and batch.ingredient not in _VEGETARIAN_INGREDIENTS:
+        ingredient = normalize_ingredient(batch.ingredient)
+        unit = normalize_unit(batch.unit)
+        if not is_supported_chef_input(ingredient, unit):
             continue
-        grouped.setdefault(batch.ingredient, []).append(batch)
+        if preference == "vegetarian" and ingredient not in _VEGETARIAN_INGREDIENTS:
+            continue
+        grouped.setdefault((ingredient, unit), []).append(batch)
 
     summaries: list[_StockSummary] = []
-    for ingredient, ing_batches in grouped.items():
+    for (ingredient, unit), ing_batches in grouped.items():
         earliest = min(b.expiry_date for b in ing_batches)
         total_qty = round(sum(b.quantity for b in ing_batches), 6)
         summaries.append(
             _StockSummary(
                 ingredient=ingredient,
                 total_qty=total_qty,
-                unit=ing_batches[0].unit,
+                unit=unit,
                 earliest_expiry=earliest,
                 has_urgent=is_urgent(earliest, reference_date),
             )
@@ -142,11 +166,14 @@ def _summarize_usable_stock(
             s.ingredient,
         )
     )
-    return summaries
+    by_ingredient: dict[str, _StockSummary] = {}
+    for summary in summaries:
+        by_ingredient.setdefault(summary.ingredient, summary)
+    return list(by_ingredient.values())
 
 
 def _choose_portion(summary: _StockSummary) -> float:
-    cap = _UNIT_SERVING_CAPS.get(summary.unit, 200.0)
+    cap = _UNIT_SERVING_CAPS[summary.unit]
     if summary.unit == "g" and _CATEGORY_MAP.get(summary.ingredient) in {"aromatic", "dairy"}:
         cap = 60.0
 
@@ -166,16 +193,18 @@ def _offline_instructions(
     chosen: Sequence[_StockSummary],
     preference: str,
     variant: int = 0,
-) -> tuple[str, str]:
+) -> tuple[str, tuple[str, ...]]:
     names = [item.ingredient.title() for item in chosen]
-    categories = {_CATEGORY_MAP.get(item.ingredient, "veggie") for item in chosen}
+    categories = {_CATEGORY_MAP.get(item.ingredient, "protein") for item in chosen}
+    if names == ["Bread"]:
+        return "Skillet Toast", ("Toast the bread in a dry skillet until crisp on both sides.",)
 
     if len(names) == 1:
         lead = names[0]
     elif len(names) == 2:
         lead = f"{names[0]} & {names[1]}"
     else:
-        lead = f"{names[0]}, {names[1]} & {names[2]}"
+        lead = f"{', '.join(names[:-1])} & {names[-1]}"
 
     title_styles = {
         "bowl": [f"Zero-Waste {lead} Comfort Bowl", f"Warm {lead} Harvest Bowl"],
@@ -194,10 +223,11 @@ def _offline_instructions(
     root_items = [c.ingredient for c in chosen if _CATEGORY_MAP.get(c.ingredient) == "root_veg"]
     aromatic_items = [c.ingredient for c in chosen if _CATEGORY_MAP.get(c.ingredient) == "aromatic"]
     grain_items = [c.ingredient for c in chosen if _CATEGORY_MAP.get(c.ingredient) == "grain"]
+    has_bread = "bread" in categories
     poultry = [c.ingredient for c in chosen if _is_poultry(c.ingredient)]
     eggs = [c.ingredient for c in chosen if c.ingredient in {"egg", "eggs"}]
     protein_items = [
-        c.ingredient for c in chosen if c.ingredient in {"paneer", "tofu", "beans", "chickpeas"}
+        c.ingredient for c in chosen if c.ingredient in {"paneer", "tofu", "beans", "chickpeas", "moong dal"}
     ]
     leafy_items = [c.ingredient for c in chosen if _CATEGORY_MAP.get(c.ingredient) == "leafy"]
     dairy_items = [c.ingredient for c in chosen if _CATEGORY_MAP.get(c.ingredient) == "dairy"]
@@ -206,20 +236,13 @@ def _offline_instructions(
         for c in chosen
         if _CATEGORY_MAP.get(c.ingredient) == "veggie"
     ]
-    other_preparations = [
-        c.ingredient for c in chosen if c.ingredient not in _CATEGORY_MAP and c.ingredient not in poultry
-    ]
-
     if poultry:
         steps.append(
             f"Cook the {', '.join(poultry)} separately until a food thermometer reads "
             "165°F (74°C) at the thickest part, then add it to the dish."
         )
-    if other_preparations:
-        steps.append(
-            f"Prepare {', '.join(other_preparations)} according to their package or "
-            "ingredient-specific cooking instructions before adding."
-        )
+    if has_bread:
+        steps.append("Toast the bread in a dry skillet until crisp, then set it aside.")
     if grain_items:
         steps.append(f"Prepare the {', '.join(grain_items)} first (steam, boil, or warm in a pan).")
     if root_items:
@@ -238,9 +261,45 @@ def _offline_instructions(
     if dairy_items:
         steps.append(f"Finish with {', '.join(dairy_items)} off the heat, season with salt and pepper, and serve warm.")
     else:
-        steps.append("Season with salt, pepper, and pantry spices, then serve warm.")
+        steps.append("Season with salt, pepper, and pantry spices.")
+    if has_bread:
+        steps.append("Serve the toast alongside the cooked ingredients.")
 
-    return title, " ".join(steps)
+    return title, tuple(steps)
+
+
+def _chocolate_toast(summaries: Sequence[_StockSummary], preference: str) -> Recipe | None:
+    if preference == "bowl" or summaries[0].ingredient not in {"bread", "chocolate"}:
+        return None
+    stock = {item.ingredient: item for item in summaries}
+    bread = stock.get("bread")
+    chocolate = stock.get("chocolate")
+    if bread is None or bread.unit != "slices" or chocolate is None:
+        return None
+    grams_to_unit = unit_conversion("g", chocolate.unit)
+    if grams_to_unit is None:
+        return None
+    slices = min(2, _choose_portion(bread))
+    chocolate_quantity = round(min(chocolate.total_qty, 12 * slices * grams_to_unit), 6)
+    if chocolate_quantity <= 0:
+        return None
+    steps = (
+        "Toast the bread in a dry skillet until golden on both sides.",
+        "Chop the chocolate, scatter it over the warm toast, and cover briefly off the heat to soften.",
+        "Spread the softened chocolate over the toast and serve.",
+    )
+    return Recipe(
+        id=f"custom_offline_{preference}",
+        name="Chocolate Toast",
+        instructions=" ".join(steps),
+        ingredients=(
+            RecipeIngredient("bread", slices, bread.unit),
+            RecipeIngredient("chocolate", chocolate_quantity, chocolate.unit),
+        ),
+        steps=steps,
+        servings=1,
+        cook_minutes=5,
+    )
 
 
 def _select_variant_subset(
@@ -274,10 +333,10 @@ def _build_offline_almost_cookable(
     cheese = "vegetarian cheese" if preference == "vegetarian" else "cheese"
 
     def _unit_for(ing: str) -> str:
-        return pantry_units.get(ing, CANONICAL_UNITS.get(ing, "g"))
+        return pantry_units.get(ing, CANONICAL_UNITS.get(ing, PREFERRED_UNITS.get(ing, "g")))
 
     for item in summaries:
-        cat = _CATEGORY_MAP.get(item.ingredient, "veggie")
+        cat = _CATEGORY_MAP.get(item.ingredient)
         base_qty = _choose_portion(item)
 
         if item.ingredient == "potato":
@@ -306,6 +365,19 @@ def _build_offline_almost_cookable(
                         RecipeIngredient(item.ingredient, base_qty, item.unit),
                         RecipeIngredient("rice", 150.0, _unit_for("rice")),
                         RecipeIngredient("garlic", 2.0, _unit_for("garlic")),
+                    ),
+                )
+            )
+        elif cat == "bread":
+            ideas.append(
+                Recipe(
+                    id=f"idea_garlic_toast_{preference}",
+                    name="Quick Cheese and Garlic Toast",
+                    instructions="Toast the bread, then top with minced garlic and cheese and heat until the cheese melts.",
+                    ingredients=(
+                        RecipeIngredient("bread", base_qty, item.unit),
+                        RecipeIngredient(cheese, 40.0, _unit_for(cheese)),
+                        RecipeIngredient("garlic", 1.0, _unit_for("garlic")),
                     ),
                 )
             )
@@ -375,22 +447,28 @@ def synthesize_offline_recipe(
     if not summaries:
         return None
 
-    chosen = _select_variant_subset(summaries, variant)
-    ingredients = tuple(
-        RecipeIngredient(
-            ingredient=item.ingredient,
-            quantity=_choose_portion(item),
-            unit=item.unit,
+    recipe = _chocolate_toast(summaries, norm_pref)
+    if recipe is None:
+        savory_stock = [item for item in summaries if _CATEGORY_MAP.get(item.ingredient) != "sweet"]
+        if not savory_stock:
+            return None
+        chosen = _select_variant_subset(savory_stock, variant)
+        ingredients = tuple(
+            RecipeIngredient(
+                ingredient=item.ingredient,
+                quantity=_choose_portion(item),
+                unit=item.unit,
+            )
+            for item in chosen
         )
-        for item in chosen
-    )
-    title, instructions = _offline_instructions(chosen, norm_pref, variant=variant)
-    recipe = Recipe(
-        id=f"custom_offline_{norm_pref}",
-        name=title,
-        instructions=instructions,
-        ingredients=ingredients,
-    )
+        title, steps = _offline_instructions(chosen, norm_pref, variant=variant)
+        recipe = Recipe(
+            id=f"custom_offline_{norm_pref}",
+            name=title,
+            instructions=" ".join(steps),
+            ingredients=ingredients,
+            steps=steps,
+        )
     evaluation = plan_recipe_allocations(recipe, batches, reference_date)
     if not evaluation.cookable:
         return None
@@ -499,7 +577,7 @@ def _parse_gemini_almost_cookable(
             ing = normalize_ingredient(_gemini_text(item.get("ingredient"), 160))
             if ing in _IGNORABLE_PANTRY_STAPLES:
                 continue
-            if not ing or ing in seen or _is_poultry(ing):
+            if not is_supported_food(ing) or ing in seen or _is_poultry(ing):
                 valid = False
                 break
             if preference == "vegetarian" and ing not in _VEGETARIAN_INGREDIENTS:
@@ -568,6 +646,8 @@ def generate_custom_recipe(
             "AND up to TWO 'almost_cookable' ideas that combine items from the pantry list with 1-2 extra "
             "common ingredients the user does not have yet. "
             "Use the exact ingredient names and units given. Do not suggest any poultry. "
+            "Use only ingredients that make sense together and use preparation methods appropriate "
+            "to each ingredient, such as toasting sliced bread. You can leave out unrelated stock. "
             "Prioritize ingredients with fewer days until expiry, keep cookable quantities <= available stock, "
             "use whole numbers for 'pcs' or 'slices', and do NOT include salt, oil, pepper, or water "
             "in any ingredients list (mention seasonings only in instructions). "

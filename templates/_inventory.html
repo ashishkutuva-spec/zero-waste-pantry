@@ -1,4 +1,7 @@
 {% macro stock_list(rows, manage=false, actions_from='pantry', expired=false) %}
+<div class="stock-labels{% if manage %} stock-row-actions{% endif %}" aria-hidden="true">
+  <span>Ingredient</span><span>Quantity</span><span>Expiry date</span><span>Status</span>
+</div>
 <ul class="stock-list">
   {% for row in rows %}
     {% set batch = row.batch %}

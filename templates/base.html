@@ -3,20 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#17392c">
+  <meta name="theme-color" content="#f6f4eb">
   <title>{% block title %}Zero Waste Pantry{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='pantry-mark.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='pantry.js') }}" defer></script>
 </head>
 <body>
   {% set endpoint = request.endpoint %}
-  {% set in_pantry = endpoint in ('pantry', 'add_batch', 'edit_batch', 'delete_batch', 'restore_batch') %}
+  {% set in_pantry = endpoint in ('pantry', 'add_batch', 'edit_batch') %}
   {% set in_recipes = endpoint in ('recipes_view', 'generate_recipe_route', 'cook_recipe_route', 'cook_custom_recipe_route') %}
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header">
+  <header class="site-header" id="top">
     <div class="container header-inner">
       <a href="{{ url_for('dashboard') }}" class="brand">
-        <span class="brand-mark" aria-hidden="true">Z</span> Zero Waste Pantry
+        <img src="{{ url_for('static', filename='pantry-mark.svg') }}" width="36" height="36" alt="">
+        <span>Zero Waste<span class="brand-accent"> Pantry</span></span>
       </a>
       <nav aria-label="Main navigation" class="nav-links">
         <a href="{{ url_for('dashboard') }}" {% if endpoint == 'dashboard' %}aria-current="page"{% endif %}>Dashboard</a>
@@ -25,7 +27,7 @@
       </nav>
     </div>
   </header>
-  <main class="container main-content" id="main">
+  <main class="container main-content" id="main" tabindex="-1">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         <div class="flash-stack">
@@ -45,5 +47,9 @@
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer container">
+    <span>Zero Waste Pantry</span>
+    <a href="#top">Back to top <span aria-hidden="true">↑</span></a>
+  </footer>
 </body>
 </html>

@@ -6,15 +6,18 @@ import json
 import math
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterator, Sequence
 
 from config import (
     CANONICAL_UNITS,
+    PREFERRED_UNITS,
     RECIPES_PATH,
     normalize_ingredient,
     normalize_unit,
+    unit_conversion,
 )
 from pantry.decorators import log_inventory_action
 from pantry.exceptions import (
@@ -63,12 +66,12 @@ CREATE TABLE IF NOT EXISTS removed_batches (
 """
 
 
-def parse_quantity(value: float | int | str) -> float:
+def parse_quantity(value: float | int | str, *, multiplier: float = 1.0) -> float:
     """Validate and parse a strictly positive numeric quantity."""
     if isinstance(value, bool):
         raise InvalidQuantityError("Quantity must be a positive number.")
     try:
-        qty = float(value)
+        qty = float(value) * multiplier
     except (TypeError, ValueError) as exc:
         raise InvalidQuantityError(f"Invalid quantity: {value!r}") from exc
     if not math.isfinite(qty) or qty <= 0:
@@ -145,12 +148,14 @@ class PantryRepository:
             conn.close()
 
     @staticmethod
-    def _validate_ingredient_and_unit(
+    def _prepare_batch_values(
         conn: sqlite3.Connection,
         ingredient: str,
+        quantity: float | int | str,
         unit: str,
-        exclude_batch_id: int | None = None,
-    ) -> tuple[str, str]:
+        *,
+        existing_batch: PantryBatch | None = None,
+    ) -> tuple[str, float, str]:
         norm_ing = normalize_ingredient(ingredient)
         if not norm_ing:
             raise InvalidIngredientError("Ingredient name cannot be empty.")
@@ -159,28 +164,26 @@ class PantryRepository:
         if not norm_unit:
             raise UnitMismatchError(f"Unit is required for '{norm_ing}'.")
 
+        row = conn.execute(
+            "SELECT unit FROM batches WHERE ingredient = ? AND id != ? ORDER BY id LIMIT 1",
+            (norm_ing, existing_batch.id if existing_batch else 0),
+        ).fetchone()
+        preferred = PREFERRED_UNITS.get(norm_ing, norm_unit)
+        if unit_conversion(norm_unit, preferred) is None:
+            preferred = norm_unit
         expected_unit = CANONICAL_UNITS.get(norm_ing)
-        if expected_unit is not None and norm_unit != expected_unit:
+        if expected_unit is None:
+            expected_unit = normalize_unit(row["unit"]) if row else preferred
+        multiplier = unit_conversion(norm_unit, expected_unit)
+        if multiplier is None:
+            # Older aliases could have a different unit before they became equivalent.
+            if (existing_batch and existing_batch.ingredient != norm_ing
+                    and norm_unit == normalize_unit(existing_batch.unit)):
+                return existing_batch.ingredient, parse_quantity(quantity), existing_batch.unit
             raise UnitMismatchError(
-                f"'{norm_ing}' uses canonical unit '{expected_unit}', got '{norm_unit}'."
+                f"'{norm_ing}' uses '{expected_unit}'. Enter a compatible unit."
             )
-
-        if exclude_batch_id is None:
-            row = conn.execute(
-                "SELECT unit FROM batches WHERE ingredient = ? LIMIT 1",
-                (norm_ing,),
-            ).fetchone()
-        else:
-            row = conn.execute(
-                "SELECT unit FROM batches WHERE ingredient = ? AND id != ? LIMIT 1",
-                (norm_ing, exclude_batch_id),
-            ).fetchone()
-        if row is not None and str(row["unit"]) != norm_unit:
-            raise UnitMismatchError(
-                f"Existing '{norm_ing}' batches use unit '{row['unit']}', got '{norm_unit}'."
-            )
-
-        return norm_ing, norm_unit
+        return norm_ing, parse_quantity(quantity, multiplier=multiplier), expected_unit
 
     def list_batches_with_conn(self, conn: sqlite3.Connection) -> list[PantryBatch]:
         """Read all pantry batches ordered by earliest expiry date and batch id."""
@@ -228,12 +231,13 @@ class PantryRepository:
         expiry_date: date | str,
     ) -> PantryBatch:
         """Validate and insert a new batch while preserving separate expiry rows."""
-        parsed_qty = parse_quantity(quantity)
         parsed_date = parse_expiry_date(expiry_date)
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         with self.transaction() as conn:
-            norm_ing, norm_unit = self._validate_ingredient_and_unit(conn, ingredient, unit)
+            norm_ing, parsed_qty, norm_unit = self._prepare_batch_values(
+                conn, ingredient, quantity, unit
+            )
             cursor = conn.execute(
                 """
                 INSERT INTO batches (ingredient, quantity, unit, expiry_date, created_at)
@@ -261,30 +265,31 @@ class PantryRepository:
         expiry_date: date | str,
     ) -> PantryBatch:
         """Update an existing batch's quantity, unit, and expiry date."""
-        parsed_qty = parse_quantity(quantity)
         parsed_date = parse_expiry_date(expiry_date)
 
         with self.transaction() as conn:
             existing = conn.execute(
-                "SELECT id, ingredient, created_at FROM batches WHERE id = ?",
+                "SELECT * FROM batches WHERE id = ?",
                 (batch_id,),
             ).fetchone()
             if existing is None:
                 raise BatchNotFoundError(f"Batch #{batch_id} was not found.")
 
-            norm_ing, norm_unit = self._validate_ingredient_and_unit(
+            batch = _row_to_batch(existing)
+            norm_ing, parsed_qty, norm_unit = self._prepare_batch_values(
                 conn,
-                str(existing["ingredient"]),
+                batch.ingredient,
+                quantity,
                 unit,
-                exclude_batch_id=batch_id,
+                existing_batch=batch,
             )
             conn.execute(
                 """
                 UPDATE batches
-                SET quantity = ?, unit = ?, expiry_date = ?
+                SET ingredient = ?, quantity = ?, unit = ?, expiry_date = ?
                 WHERE id = ?
                 """,
-                (parsed_qty, norm_unit, parsed_date.isoformat(), batch_id),
+                (norm_ing, parsed_qty, norm_unit, parsed_date.isoformat(), batch_id),
             )
             created_at = str(existing["created_at"])
 
@@ -328,17 +333,19 @@ class PantryRepository:
             if row is None:
                 raise BatchNotFoundError("This removal can no longer be undone.")
             batch = _row_to_batch(row)
-            self._validate_ingredient_and_unit(conn, batch.ingredient, batch.unit)
+            ingredient, quantity, unit = self._prepare_batch_values(
+                conn, batch.ingredient, batch.quantity, batch.unit, existing_batch=batch
+            )
             conn.execute(
                 """
                 INSERT INTO batches (id, ingredient, quantity, unit, expiry_date, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (batch.id, batch.ingredient, batch.quantity, batch.unit,
+                (batch.id, ingredient, quantity, unit,
                  batch.expiry_date.isoformat(), batch.created_at),
             )
             conn.execute("DELETE FROM removed_batches WHERE undo_token = ?", (undo_token,))
-        return batch
+        return replace(batch, ingredient=ingredient, quantity=quantity, unit=unit)
 
     def apply_deductions(
         self,
@@ -371,9 +378,10 @@ class PantryRepository:
                     (remaining, item.batch_id),
                 )
 
-    def record_custom_cook(self, conn: sqlite3.Connection, token: str) -> None:
+    def record_recipe_cook(self, conn: sqlite3.Connection, token: str) -> None:
         """Claim a one-time recipe ID in the same transaction as its deductions."""
         now = int(datetime.now(timezone.utc).timestamp())
+        # Earlier databases already use this table for generated recipe confirmations.
         conn.execute("DELETE FROM cooked_custom_recipes WHERE cooked_at < ?", (now - 86400,))
         cursor = conn.execute(
             "INSERT OR IGNORE INTO cooked_custom_recipes (recipe_token, cooked_at) VALUES (?, ?)",
@@ -389,6 +397,7 @@ def load_recipes(recipes_path: Path | str = RECIPES_PATH) -> list[Recipe]:
     raw_items = json.loads(path.read_text(encoding="utf-8"))
     recipes: list[Recipe] = []
     for item in raw_items:
+        steps = tuple(item.get("steps", ()))
         ingredients = tuple(
             RecipeIngredient(
                 ingredient=normalize_ingredient(str(ing["ingredient"])),
@@ -401,8 +410,11 @@ def load_recipes(recipes_path: Path | str = RECIPES_PATH) -> list[Recipe]:
             Recipe(
                 id=str(item["id"]),
                 name=str(item["name"]),
-                instructions=str(item["instructions"]),
+                instructions=item.get("instructions", " ".join(steps)),
                 ingredients=ingredients,
+                steps=steps,
+                servings=item.get("servings"),
+                cook_minutes=item.get("cook_minutes"),
             )
         )
     return recipes

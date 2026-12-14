@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 import urllib.error
 from datetime import date, timedelta
 from pathlib import Path
@@ -55,6 +56,69 @@ def test_discrete_units_use_whole_numbers_and_variants_rotate(
         if req.unit == "pcs":
             assert req.quantity == int(req.quantity)
     assert r0.evaluation.recipe.name != r1.evaluation.recipe.name
+
+
+@pytest.mark.parametrize("legacy_spelling", [False, True], ids=["pantry-form", "legacy-row"])
+def test_offline_route_skips_non_food_and_makes_chocolate_toast(
+    db_path: Path, reference_date: date, legacy_spelling: bool
+) -> None:
+    repo = PantryRepository(db_path)
+    app = create_app(db_path=db_path, reference_date_provider=lambda: reference_date)
+    client = app.test_client()
+
+    def add_batch(ingredient, quantity, unit, days):
+        response = client.post("/batches/add", data={
+            "ingredient": ingredient,
+            "quantity": quantity,
+            "unit": unit,
+            "expiry_date": (reference_date + timedelta(days=days)).isoformat(),
+        })
+        assert response.status_code == 302
+
+    add_batch("bread", 3, "slices", 1)
+    if legacy_spelling:
+        # Simulate a row persisted before the alias existed.
+        with sqlite3.connect(db_path) as conn:
+            conn.execute(
+                """INSERT INTO batches (ingredient, quantity, unit, expiry_date, created_at)
+                   VALUES ('chocalate', 200, 'g', ?, '2026-12-01T00:00:00Z')""",
+                ((reference_date + timedelta(days=2)).isoformat(),),
+            )
+    else:
+        add_batch("chocalate", 200, "g", 2)
+    add_batch("PS5", 8, "kg", 0)
+
+    recipes = client.get("/recipes").get_data(as_text=True)
+    variant = re.search(r'name="variant" value="([^"]+)"', recipes)
+    assert variant is not None
+    page = client.post("/recipes/generate", data={"source": "offline", "variant": variant[1]})
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert "Pantry Chef skipped ps5" in html
+    assert "Chocolate Toast" in html
+    assert "2 slices" in html and "24 g" in html
+    assert '<ol class="recipe-steps">' in html
+    assert "Toast the bread in a dry skillet" in html
+    assert "scatter it over the warm toast, and cover briefly off the heat to soften" in html
+    assert "8 kg" not in html and "chocalate" not in html
+
+    cooked = client.post("/recipes/custom/cook", data={"recipe_token": _recipe_token(html)})
+    assert cooked.status_code == 302
+    chocolate = "chocalate" if legacy_spelling else "chocolate"
+    assert {batch.ingredient: (batch.quantity, batch.unit) for batch in repo.list_batches()} == {
+        "ps5": (8, "kg"), "bread": (1, "slices"), chocolate: (176, "g"),
+    }
+
+
+def test_unknown_stock_does_not_trigger_online_generation(reference_date):
+    batches = [PantryBatch(1, "ps5", 8, "kg", reference_date, "t")]
+
+    def unexpected_call(*_):
+        pytest.fail("Gemini must not receive unrecognized inventory")
+
+    assert generate_custom_recipe(
+        batches, reference_date, api_key="test-key", gemini_caller=unexpected_call
+    ) is None
 
 
 def test_vegetarian_filter_excludes_eggs_and_prioritizes_expiring_items(
@@ -280,9 +344,11 @@ def test_gemini_almost_cookable_ideas_parsed_and_filtered(
 ) -> None:
     batches = [
         PantryBatch(1, "potato", 250, "g", reference_date + timedelta(days=1), "t"),
+        PantryBatch(2, "ps5", 8, "kg", reference_date, "t"),
     ]
 
     def fake_gemini_with_ideas(prompt: str, api_key: str, model: str) -> dict[str, object]:
+        assert "ps5" not in prompt
         return {
             "name": "Pan-Roasted Potatoes",
             "instructions": "Dice and pan-roast potatoes.",
@@ -295,7 +361,15 @@ def test_gemini_almost_cookable_ideas_parsed_and_filtered(
                         {"ingredient": "potato", "quantity": 200, "unit": "g"},
                         {"ingredient": "cheese", "quantity": 50, "unit": "g"},
                     ],
-                }
+                },
+                {
+                    "name": "Potato With Electronics",
+                    "instructions": "Add a PS5 to the potatoes.",
+                    "ingredients": [
+                        {"ingredient": "potato", "quantity": 200, "unit": "g"},
+                        {"ingredient": "ps5", "quantity": 8, "unit": "kg"},
+                    ],
+                },
             ],
         }
 

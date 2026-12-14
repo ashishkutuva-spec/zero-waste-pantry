@@ -32,7 +32,7 @@ def iter_eligible_batches(
     heap: list[tuple[date, int, PantryBatch]] = []
     for batch in batches:
         if (
-            batch.ingredient == target_ingredient
+            normalize_ingredient(batch.ingredient) == target_ingredient
             and batch.expiry_date >= reference_date
             and batch.quantity > 0
         ):
@@ -100,11 +100,8 @@ def plan_recipe_allocations(
         available_total = 0.0
 
         for batch in iter_eligible_batches(batches, ingredient, reference_date):
-            if batch.unit != unit:
-                raise UnitMismatchError(
-                    f"Recipe '{recipe.name}' requires {ingredient} in '{unit}', "
-                    f"but batch #{batch.id} uses '{batch.unit}'."
-                )
+            if normalize_unit(batch.unit) != unit:
+                continue
 
             available_total = round(available_total + batch.quantity, 6)
             if remaining_need <= _EPSILON:
@@ -160,12 +157,14 @@ def cook_recipe(
     recipe: Recipe,
     reference_date: date,
     *,
+    confirmation_id: str | None = None,
     custom_recipe_token: str | None = None,
 ) -> RecipeEvaluation:
     """Recheck stock inside one SQLite transaction and deduct consumed batches atomically."""
+    token = confirmation_id if confirmation_id is not None else custom_recipe_token
     with repo.transaction() as conn:
-        if custom_recipe_token is not None:
-            repo.record_custom_cook(conn, custom_recipe_token)
+        if token is not None:
+            repo.record_recipe_cook(conn, token)
         fresh_batches = repo.list_batches_with_conn(conn)
         evaluation = plan_recipe_allocations(recipe, fresh_batches, reference_date)
         if not evaluation.cookable:

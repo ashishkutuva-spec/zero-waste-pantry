@@ -2,38 +2,57 @@
 {% from "_inventory.html" import stock_list %}
 {% block title %}Dashboard · Zero Waste Pantry{% endblock %}
 {% block content %}
-  <div class="page-heading">
-    <div>
-      <time class="muted" datetime="{{ today.isoformat() }}">{{ today.strftime('%A, %d %B %Y') }}</time>
-      <h1>Pantry dashboard</h1>
+  <header class="hero hero-dashboard">
+    <div class="hero-content">
+      <time class="eyebrow" datetime="{{ today.isoformat() }}">{{ today.strftime('%A, %d %B %Y') }}</time>
+      <h1>Pantry <em>dashboard.</em></h1>
+      <p>See what needs using first and find something to cook with it.</p>
+      <a class="btn btn-accent" href="{{ url_for('pantry') }}#add-batch"><span class="button-icon" aria-hidden="true">+</span> Add a batch</a>
     </div>
-    <a class="btn btn-secondary" href="{{ url_for('pantry') }}#add-batch">Add a batch</a>
-  </div>
+    {# Nadine Primeau, Unsplash: https://unsplash.com/photos/jIKDoZSTgWo #}
+    <div class="hero-media" aria-hidden="true"><img src="{{ url_for('static', filename='market-vegetables.webp') }}" alt="" fetchpriority="high"></div>
+  </header>
 
   {% set urgent_count = counts.expires_today + counts.expiring_soon %}
+  <dl class="summary-grid" aria-label="Pantry summary">
+    <div class="metric"><dt>Usable batches</dt><dd>{{ counts.total_active }}</dd><span class="metric-mark" aria-hidden="true">●</span></div>
+    <div class="metric metric-today"><dt>Expires today</dt><dd>{{ counts.expires_today }}</dd><span class="metric-mark" aria-hidden="true">●</span></div>
+    <div class="metric metric-soon"><dt>Expiring soon</dt><dd>{{ counts.expiring_soon }}</dd><span class="metric-mark" aria-hidden="true">●</span></div>
+    <div class="metric metric-expired"><dt>Expired</dt><dd>{{ counts.expired }}</dd><span class="metric-mark" aria-hidden="true">●</span></div>
+  </dl>
+
   <section class="panel priority-panel" aria-labelledby="use-first">
     <div class="panel-header">
       <div>
-        <h2 id="use-first">Use first</h2>
+        <h2 id="use-first">Use first <span class="count">{{ urgent_count }}</span></h2>
         {% if urgent_count %}<p>{{ urgent_count }} {{ 'batch expires' if urgent_count == 1 else 'batches expire' }} by {{ urgent_until.strftime('%d %b') }}.</p>{% endif %}
       </div>
-      <a class="btn btn-primary" href="{{ url_for('recipes_view') }}">Find recipes</a>
+      {% if not recommended_recipe and not closest_recipe %}
+        <a class="btn btn-primary" href="{{ url_for('recipes_view') }}">Find recipes</a>
+      {% endif %}
     </div>
     {% if urgent_count %}
       {{ stock_list(active_rows[:urgent_count]) }}
+      {% if recommended_recipe or closest_recipe %}
+        <div class="expiry-recommendation">
+          <div>
+            {% if recommended_recipe %}
+              <h3>{{ recommended_recipe.name }}</h3>
+              <p>Uses <strong>{{ urgent_use.amount | fmt_qty }} {{ urgent_use.unit }} of {{ urgent_use.ingredient }}</strong> {{ urgent_phrase }}.</p>
+            {% else %}
+              <h3>Closest match · {{ closest_recipe.recipe.name }}</h3>
+              <p>{{ closest_recipe.reason }}.</p>
+            {% endif %}
+          </div>
+          <a class="btn btn-primary" href="{{ recommended_url }}">{% if recommended_recipe %}View recipe{% else %}See what’s missing{% endif %} <span class="button-icon" aria-hidden="true">↗</span></a>
+        </div>
+      {% endif %}
     {% elif not counts.total_active %}
       <p class="empty-state">Add ingredients to start tracking what you can cook.</p>
     {% else %}
       <p class="empty-state">Nothing is due to expire soon.</p>
     {% endif %}
   </section>
-
-  <dl class="summary-grid" aria-label="Pantry summary">
-    <div><dt>Usable batches</dt><dd>{{ counts.total_active }}</dd></div>
-    <div><dt>Expires today</dt><dd>{{ counts.expires_today }}</dd></div>
-    <div><dt>Expiring soon</dt><dd>{{ counts.expiring_soon }}</dd></div>
-    <div><dt>Expired</dt><dd>{{ counts.expired }}</dd></div>
-  </dl>
 
   {% if counts.fresh %}
     <section class="panel" aria-labelledby="fresh-stock">

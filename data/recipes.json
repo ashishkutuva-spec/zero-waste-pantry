@@ -2,7 +2,13 @@
   {
     "id": "spinach_omelette",
     "name": "Spinach Omelette",
-    "instructions": "Whisk the eggs with a pinch of salt, saute the spinach in a warm pan for 2 minutes until wilted, pour in the eggs, and fold once set.",
+    "cook_minutes": 6,
+    "servings": 1,
+    "steps": [
+      "Whisk the eggs with a pinch of salt.",
+      "Sauté the spinach in a warm pan with a little oil for about 2 minutes, until wilted.",
+      "Pour in the eggs. Cook until the omelette is set, then fold and serve."
+    ],
     "ingredients": [
       {"ingredient": "spinach", "quantity": 120, "unit": "g"},
       {"ingredient": "eggs", "quantity": 2, "unit": "pcs"}
@@ -11,7 +17,12 @@
   {
     "id": "plain_omelette",
     "name": "Plain Omelette",
-    "instructions": "Whisk the eggs thoroughly, cook gently in a lightly oiled non-stick skillet for 2-3 minutes, and fold to serve.",
+    "cook_minutes": 5,
+    "servings": 1,
+    "steps": [
+      "Whisk the eggs and heat a lightly oiled skillet over medium-low heat.",
+      "Pour in the eggs and cook until set. Fold and serve."
+    ],
     "ingredients": [
       {"ingredient": "eggs", "quantity": 2, "unit": "pcs"}
     ]
@@ -19,7 +30,12 @@
   {
     "id": "tomato_egg_scramble",
     "name": "Tomato Egg Scramble",
-    "instructions": "Dice the tomato and saute until soft, pour in beaten eggs, and stir gently until creamy.",
+    "cook_minutes": 8,
+    "servings": 1,
+    "steps": [
+      "Dice the tomato and sauté it in a little oil until softened.",
+      "Pour in the beaten eggs and stir gently until set."
+    ],
     "ingredients": [
       {"ingredient": "eggs", "quantity": 2, "unit": "pcs"},
       {"ingredient": "tomato", "quantity": 1, "unit": "pcs"}
@@ -28,7 +44,13 @@
   {
     "id": "garlic_spinach_rice",
     "name": "Garlic Spinach Rice",
-    "instructions": "Cook the rice until tender, saute minced garlic and spinach in a pan, then toss everything together with a pinch of salt.",
+    "cook_minutes": 25,
+    "servings": 2,
+    "steps": [
+      "Rinse the rice and cook it according to the package directions.",
+      "Sauté minced garlic in a little oil, then add the spinach and cook until wilted.",
+      "Toss with the cooked rice, season with salt, and serve."
+    ],
     "ingredients": [
       {"ingredient": "rice", "quantity": 150, "unit": "g"},
       {"ingredient": "spinach", "quantity": 80, "unit": "g"},
@@ -38,12 +60,96 @@
   {
     "id": "cheesy_garlic_toast",
     "name": "Cheesy Garlic Toast",
-    "instructions": "Spread butter and minced garlic on bread slices, top with cheese, and toast until golden and bubbling.",
+    "cook_minutes": 8,
+    "servings": 1,
+    "steps": [
+      "Mix softened butter with minced garlic and spread it on the bread.",
+      "Top with grated cheese and toast until golden and bubbling."
+    ],
     "ingredients": [
       {"ingredient": "bread", "quantity": 2, "unit": "slices"},
       {"ingredient": "cheese", "quantity": 40, "unit": "g"},
       {"ingredient": "butter", "quantity": 15, "unit": "g"},
       {"ingredient": "garlic", "quantity": 1, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "onion_poha",
+    "name": "Onion Poha",
+    "cook_minutes": 10,
+    "servings": 2,
+    "steps": [
+      "Rinse the poha briefly, then drain it and let it soften.",
+      "Sauté the chopped onion in oil until soft. Add turmeric or mustard seeds if you have them.",
+      "Fold in the poha and salt. Cover and warm through over low heat for a few minutes."
+    ],
+    "ingredients": [
+      {"ingredient": "poha", "quantity": 150, "unit": "g"},
+      {"ingredient": "onion", "quantity": 1, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "tomato_moong_dal",
+    "name": "Tomato Moong Dal",
+    "cook_minutes": 30,
+    "servings": 2,
+    "steps": [
+      "Rinse the split moong dal and simmer it in water until tender, adding water as needed.",
+      "Sauté the chopped tomato and minced garlic in a little oil until the tomato softens.",
+      "Stir the tomato mixture into the dal, season with salt, and simmer briefly before serving."
+    ],
+    "ingredients": [
+      {"ingredient": "moong dal", "quantity": 120, "unit": "g"},
+      {"ingredient": "tomato", "quantity": 1, "unit": "pcs"},
+      {"ingredient": "garlic", "quantity": 2, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "paneer_capsicum_skillet",
+    "name": "Paneer and Capsicum Skillet",
+    "cook_minutes": 12,
+    "servings": 2,
+    "steps": [
+      "Cut the paneer into cubes and slice the capsicum and onion.",
+      "Sauté the onion and capsicum in a little oil over medium-high heat until tender-crisp.",
+      "Add the paneer and any preferred spices. Toss until the paneer is warm and lightly golden."
+    ],
+    "ingredients": [
+      {"ingredient": "paneer", "quantity": 150, "unit": "g"},
+      {"ingredient": "capsicum", "quantity": 100, "unit": "g"},
+      {"ingredient": "onion", "quantity": 1, "unit": "pcs"}
+    ]
+  },
+  {
+    "id": "carrot_pea_rice",
+    "name": "Carrot and Pea Rice",
+    "cook_minutes": 25,
+    "servings": 2,
+    "steps": [
+      "Cook the rinsed rice according to the package directions.",
+      "Dice the carrot and sauté it with the peas until both are tender.",
+      "Fold the vegetables into the rice and season with salt and spices to taste."
+    ],
+    "ingredients": [
+      {"ingredient": "rice", "quantity": 150, "unit": "g"},
+      {"ingredient": "carrot", "quantity": 100, "unit": "g"},
+      {"ingredient": "peas", "quantity": 80, "unit": "g"}
+    ]
+  },
+  {
+    "id": "spinach_potato_skillet",
+    "name": "Spinach and Potato Skillet",
+    "cook_minutes": 20,
+    "servings": 2,
+    "steps": [
+      "Dice the potato into small cubes and sauté in a little oil until tender and golden.",
+      "Add minced garlic and cook briefly until fragrant.",
+      "Fold in the spinach, cook until wilted, and season with salt."
+    ],
+    "ingredients": [
+      {"ingredient": "potato", "quantity": 200, "unit": "g"},
+      {"ingredient": "spinach", "quantity": 80, "unit": "g"},
+      {"ingredient": "garlic", "quantity": 2, "unit": "pcs"}
     ]
   }
 ]

@@ -54,7 +54,7 @@ def test_invalid_ingredient_date_and_unit_raise_custom_exceptions(
         repo.add_batch("spinach", 50, "g", "04-12-2026")
 
     with pytest.raises(UnitMismatchError):
-        repo.add_batch("spinach", 1, "kg", reference_date)
+        repo.add_batch("spinach", 1, "l", reference_date)
 
     # Custom ingredient locks its first unit across subsequent batches
     repo.add_batch("tofu", 200, "g", reference_date)
@@ -75,6 +75,21 @@ def test_crud_update_and_delete_batch(
         repo.get_batch(created.id)
     with pytest.raises(BatchNotFoundError):
         repo.delete_batch(created.id)
+
+
+def test_aliases_and_compatible_units_are_normalized_on_add_and_edit(repo, reference_date):
+    milk = repo.add_batch("Milk", 1, "litre", reference_date)
+    assert (milk.quantity, milk.unit) == (1000, "ml")
+    updated = repo.update_batch(milk.id, 0.75, "l", reference_date)
+    assert (updated.quantity, updated.unit) == (750, "ml")
+    assert repo.get_batch(milk.id) == updated
+
+    potatoes = repo.add_batch("Potatoes", 0.2, "kg", reference_date)
+    assert (potatoes.ingredient, potatoes.quantity, potatoes.unit) == ("potato", 200, "g")
+
+    repo.add_batch("tofu", 200, "g", reference_date)
+    tofu = repo.add_batch("tofu", 0.5, "kg", reference_date)
+    assert (tofu.quantity, tofu.unit) == (500, "g")
 
 
 def test_transaction_rolls_back_all_deductions_on_failure(
